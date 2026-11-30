@@ -1,0 +1,160 @@
+/* Container Tab Keeper: restore the tab a container extension closed. */
+"use strict";
+/* global matchSwap, pickClosedSession */
+
+const DEFAULTS = { focus: "container", scope: "all", containers: [], windowMs: 500, notify: false };
+let opts = { ...DEFAULTS };
+
+// tabId -> { windowId, index, cookieStoreId, url, active }. onRemoved only gives
+// us an id, and closed-session entries carry no cookieStoreId, so we remember
+// each tab's last known state. Kept in storage.session so it survives the
+// event page being unloaded between events.
+const cache = new Map();
+const recent = [];             // tab events inside the detection window
+const ourTabIds = new Set();   // tabs we restored (loop guard)
+let restoring = 0;             // restores in flight (loop guard)
+
+function remember(tab) {
+  cache.set(tab.id, {
+    windowId: tab.windowId, index: tab.index, cookieStoreId: tab.cookieStoreId,
+    url: tab.url, active: tab.active,
+  });
+  schedulePersist();
+}
+
+let persistTimer;
+function schedulePersist() {
+  clearTimeout(persistTimer);
+  persistTimer = setTimeout(() => browser.storage.session.set({ cache: [...cache] }), 100);
+}
+
+let refreshTimer;
+function scheduleRefresh() {   // indices shift after moves, closes and opens
+  clearTimeout(refreshTimer);
+  refreshTimer = setTimeout(async () => {
+    for (const tab of await browser.tabs.query({})) remember(tab);
+  }, 150);
+}
+
+async function loadOptions() {
+  opts = { ...DEFAULTS, ...(await browser.storage.local.get(DEFAULTS)) };
+}
+
+const ready = (async () => {
+  const { cache: saved = [] } = await browser.storage.session.get("cache");
+  for (const [id, info] of saved) cache.set(id, info);
+  await loadOptions();
+  scheduleRefresh();
+})();
+
+function handle(ev) {
+  const cutoff = ev.time - opts.windowMs * 2;
+  while (recent.length && recent[0].time < cutoff) recent.shift();
+  for (const e of recent) if (e.type === "created" && ourTabIds.has(e.tabId)) e.ours = true;
+  const match = matchSwap(ev, recent, {
+    windowMs: opts.windowMs,
+    containers: opts.scope === "selected" ? opts.containers : null,
+  });
+  if (!match) {
+    recent.push(ev);
+    return;
+  }
+  recent.splice(recent.indexOf(ev.type === "removed" ? match.created : match.removed), 1);
+  restoreOriginal(match).catch((e) => console.error("container-tab-keeper:", e));
+}
+
+// The closed tab may not be in the recently-closed list yet; poll briefly.
+async function findClosedSession(removed) {
+  for (let attempt = 0; attempt < 10; attempt++) {
+    const id = pickClosedSession(await browser.sessions.getRecentlyClosed(), removed);
+    if (id) return id;
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  return null;
+}
+
+async function restoreOriginal({ removed, created }) {
+  const sessionId = await findClosedSession(removed);
+  if (!sessionId) return;   // no confident match: do nothing
+  const [prevActive] = await browser.tabs.query({ active: true, windowId: created.windowId });
+
+  restoring++;
+  let restored;
+  try {
+    restored = (await browser.sessions.restore(sessionId)).tab;
+    ourTabIds.add(restored.id);
+    setTimeout(() => ourTabIds.delete(restored.id), 10000);
+  } finally {
+    restoring--;
+  }
+
+  // Put the restored tab immediately left of the new container tab.
+  const target = await browser.tabs.get(created.tabId).catch(() => null);
+  if (target) {
+    const now = await browser.tabs.get(restored.id);
+    const index = now.index < target.index ? target.index - 1 : target.index;
+    if (now.windowId !== target.windowId || now.index !== index) {
+      await browser.tabs.move(restored.id, { windowId: target.windowId, index });
+    }
+  }
+
+  // sessions.restore selects the restored tab. Pick focus per the option, but
+  // only if the swap happened in the tab the user was looking at.
+  let focusId = prevActive && prevActive.id;
+  if (removed.active || created.active) {
+    focusId = opts.focus === "original" || !target ? restored.id : created.tabId;
+  }
+  if (focusId !== undefined) await browser.tabs.update(focusId, { active: true }).catch(() => {});
+
+  if (opts.notify && target) await notify(created);
+}
+
+async function notify(created) {
+  const ident = await browser.contextualIdentities.get(created.cookieStoreId).catch(() => null);
+  const where = ident ? `${ident.name} container` : "another container";
+  const tabId = created.tabId;
+  await browser.action.setBadgeText({ text: "↩", tabId });
+  await browser.action.setTitle({ title: `Kept your original tab. Link opened in ${where}.`, tabId });
+  setTimeout(() => {
+    browser.action.setBadgeText({ text: null, tabId }).catch(() => {});
+    browser.action.setTitle({ title: null, tabId }).catch(() => {});
+  }, 8000);
+}
+
+browser.tabs.onCreated.addListener(async (tab) => {
+  const time = Date.now();
+  const ours = restoring > 0 || ourTabIds.has(tab.id);
+  await ready;
+  remember(tab);
+  scheduleRefresh();
+  handle({
+    type: "created", time, tabId: tab.id, windowId: tab.windowId, index: tab.index,
+    cookieStoreId: tab.cookieStoreId, url: tab.url, active: tab.active, ours,
+  });
+});
+
+browser.tabs.onRemoved.addListener(async (tabId, { windowId, isWindowClosing }) => {
+  const time = Date.now();
+  await ready;
+  const info = cache.get(tabId);
+  cache.delete(tabId);
+  schedulePersist();
+  scheduleRefresh();
+  if (isWindowClosing || !info) return;
+  handle({ type: "removed", time, tabId, ...info, windowId, ours: ourTabIds.has(tabId) });
+});
+
+browser.tabs.onUpdated.addListener(async (tabId, change, tab) => {
+  await ready;
+  remember(tab);
+});
+
+for (const ev of ["onMoved", "onActivated", "onAttached", "onDetached"]) {
+  browser.tabs[ev].addListener(() => ready.then(scheduleRefresh));
+}
+
+browser.storage.onChanged.addListener((changes, area) => {
+  if (area === "local") loadOptions();
+});
+
+browser.action.onClicked.addListener(() => browser.runtime.openOptionsPage());

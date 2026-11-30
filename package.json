@@ -1,0 +1,16 @@
+{
+  "name": "container-tab-keeper",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Firefox extension: keep the original tab when a container extension swaps it out.",
+  "license": "MPL-2.0",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "lint": "web-ext lint",
+    "start": "web-ext run",
+    "build": "web-ext build --overwrite-dest"
+  },
+  "devDependencies": {
+    "web-ext": "^8.0.0"
+  }
+}

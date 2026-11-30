@@ -1,0 +1,21 @@
+{
+  "manifest_version": 3,
+  "name": "Container Tab Keeper",
+  "version": "1.0.0",
+  "description": "When a container extension reopens a link in another container and closes your tab, bring the original tab back with its history.",
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "container-tab-keeper@scareduck",
+      "strict_min_version": "115.0",
+      "data_collection_permissions": { "required": ["none"] }
+    }
+  },
+  "permissions": ["tabs", "sessions", "storage", "contextualIdentities", "cookies"],
+  "background": { "scripts": ["swap.js", "background.js"] },
+  "action": {
+    "default_title": "Container Tab Keeper",
+    "default_icon": "icons/icon.svg"
+  },
+  "options_ui": { "page": "options.html" },
+  "icons": { "48": "icons/icon.svg", "96": "icons/icon.svg" }
+}
