@@ -63,6 +63,15 @@ test("our own restore events are ignored", () => {
   assert.equal(matchSwap(removed(), [created({ ours: true })], OPTS), null);
 });
 
+test("new tab opened from an unrelated tab is not a swap", () => {
+  assert.equal(matchSwap(created({ openerTabId: 42 }), [removed()], OPTS), null);
+});
+
+test("opener equal to the closed tab, or to its opener, still matches", () => {
+  assert.ok(matchSwap(created({ openerTabId: 1 }), [removed()], OPTS));
+  assert.ok(matchSwap(created({ openerTabId: 42 }), [removed({ openerTabId: 42 })], OPTS));
+});
+
 test("two events of the same type never pair", () => {
   assert.equal(matchSwap(removed({ tabId: 9 }), [removed()], OPTS), null);
 });

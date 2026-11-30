@@ -5,7 +5,7 @@
 const DEFAULTS = { focus: "container", scope: "all", containers: [], windowMs: 500, notify: false };
 let opts = { ...DEFAULTS };
 
-// tabId -> { windowId, index, cookieStoreId, url, active }. onRemoved only gives
+// tabId -> { windowId, index, cookieStoreId, url, active, openerTabId }. onRemoved only gives
 // us an id, and closed-session entries carry no cookieStoreId, so we remember
 // each tab's last known state. Kept in storage.session so it survives the
 // event page being unloaded between events.
@@ -17,7 +17,7 @@ let restoring = 0;             // restores in flight (loop guard)
 function remember(tab) {
   cache.set(tab.id, {
     windowId: tab.windowId, index: tab.index, cookieStoreId: tab.cookieStoreId,
-    url: tab.url, active: tab.active,
+    url: tab.url, active: tab.active, openerTabId: tab.openerTabId,
   });
   schedulePersist();
 }
@@ -47,8 +47,14 @@ const ready = (async () => {
   scheduleRefresh();
 })();
 
+// Diagnostics go to the Browser Console (Ctrl+Shift+J), prefixed for filtering.
+const log = (...args) => console.info("container-tab-keeper:", ...args);
+const brief = (e) => `${e.type} t=${e.time} tab=${e.tabId} idx=${e.index} ` +
+  `store=${e.cookieStoreId} opener=${e.openerTabId} url=${e.url}${e.ours ? " (ours)" : ""}`;
+
 function handle(ev) {
-  const cutoff = ev.time - opts.windowMs * 2;
+  // Keep 5 s of history (more than the window) so near misses can be logged.
+  const cutoff = ev.time - Math.max(opts.windowMs * 2, 5000);
   while (recent.length && recent[0].time < cutoff) recent.shift();
   for (const e of recent) if (e.type === "created" && ourTabIds.has(e.tabId)) e.ours = true;
   const match = matchSwap(ev, recent, {
@@ -56,9 +62,15 @@ function handle(ev) {
     containers: opts.scope === "selected" ? opts.containers : null,
   });
   if (!match) {
+    const near = recent.filter((o) => o.type !== ev.type && o.windowId === ev.windowId);
+    if (near.length) {
+      log(`no swap (window ${opts.windowMs} ms, scope ${opts.scope}):`,
+        [ev, ...near].map(brief).join(" | "));
+    }
     recent.push(ev);
     return;
   }
+  log("swap:", brief(match.removed), "->", brief(match.created));
   recent.splice(recent.indexOf(ev.type === "removed" ? match.created : match.removed), 1);
   restoreOriginal(match).catch((e) => console.error("container-tab-keeper:", e));
 }
@@ -70,6 +82,9 @@ async function findClosedSession(removed) {
     if (id) return id;
     await new Promise((r) => setTimeout(r, 100));
   }
+  const seen = (await browser.sessions.getRecentlyClosed()).filter((s) => s.tab).slice(0, 3)
+    .map((s) => `win=${s.tab.windowId} t=${s.lastModified} url=${s.tab.url}`);
+  log(`no confident closed-tab match for ${brief(removed)}; latest:`, seen.join(" | "));
   return null;
 }
 
@@ -106,18 +121,21 @@ async function restoreOriginal({ removed, created }) {
   }
   if (focusId !== undefined) await browser.tabs.update(focusId, { active: true }).catch(() => {});
 
+  log("restored tab", restored.id);
   if (opts.notify && target) await notify(created);
 }
 
+// Window-scoped badge: Firefox clears tab-scoped badges when the tab loads a
+// page, which both tabs do right after a swap.
 async function notify(created) {
   const ident = await browser.contextualIdentities.get(created.cookieStoreId).catch(() => null);
   const where = ident ? `${ident.name} container` : "another container";
-  const tabId = created.tabId;
-  await browser.action.setBadgeText({ text: "↩", tabId });
-  await browser.action.setTitle({ title: `Kept your original tab. Link opened in ${where}.`, tabId });
+  const windowId = created.windowId;
+  await browser.action.setBadgeText({ text: "↩", windowId });
+  await browser.action.setTitle({ title: `Kept your original tab. Link opened in ${where}.`, windowId });
   setTimeout(() => {
-    browser.action.setBadgeText({ text: null, tabId }).catch(() => {});
-    browser.action.setTitle({ title: null, tabId }).catch(() => {});
+    browser.action.setBadgeText({ text: null, windowId }).catch(() => {});
+    browser.action.setTitle({ title: null, windowId }).catch(() => {});
   }, 8000);
 }
 
@@ -129,7 +147,8 @@ browser.tabs.onCreated.addListener(async (tab) => {
   scheduleRefresh();
   handle({
     type: "created", time, tabId: tab.id, windowId: tab.windowId, index: tab.index,
-    cookieStoreId: tab.cookieStoreId, url: tab.url, active: tab.active, ours,
+    cookieStoreId: tab.cookieStoreId, url: tab.url, active: tab.active,
+    openerTabId: tab.openerTabId, ours,
   });
 });
 

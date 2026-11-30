@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Container Tab Keeper",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "When a container extension reopens a link in another container and closes your tab, bring the original tab back with its history.",
   "browser_specific_settings": {
     "gecko": {

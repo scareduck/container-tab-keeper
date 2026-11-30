@@ -16,7 +16,7 @@ function isNewTabPage(url) {
 /**
  * Look for a container swap that pairs `ev` with an earlier event in `recent`.
  * Events: { type: "created"|"removed", time, tabId, windowId, index,
- *           cookieStoreId, url, ours }
+ *           cookieStoreId, url, openerTabId, ours }
  * opts:   { windowMs, containers }  (containers: null = all, else array of
  *           cookieStoreIds a swap must go *into})
  * Returns { removed, created } or null. Ambiguous matches return null.
@@ -32,6 +32,10 @@ function matchSwap(ev, recent, opts) {
       removed.cookieStoreId !== undefined && created.cookieStoreId !== undefined &&
       removed.cookieStoreId !== created.cookieStoreId &&
       Math.abs(removed.index - created.index) <= 1 &&
+      // A tab opened from some other, still-open tab (e.g. a middle-click right
+      // after closing a tab) is not a replacement for the closed one.
+      (created.openerTabId === undefined || created.openerTabId === removed.tabId ||
+        created.openerTabId === removed.openerTabId) &&
       !isNewTabPage(created.url) &&
       isRestorableUrl(removed.url) &&
       (!opts.containers || opts.containers.includes(created.cookieStoreId));

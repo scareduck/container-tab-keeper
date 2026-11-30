@@ -33,8 +33,11 @@ close afterwards.
    pure function `matchSwap()` in `swap.js`.
 3. No restore happens when the closed tab was on `about:*` or `moz-extension:*`
    (for example a fresh new tab where you typed `facebook.com`), when the new
-   tab is `about:newtab`/`about:home` (a tab from the "+" button), or when more
-   than one candidate matches.
+   tab is `about:newtab`/`about:home` (a tab from the "+" button), when the new
+   tab was opened from some *other* tab that is still open (its `openerTabId`
+   is neither the closed tab nor the closed tab's own opener, e.g. Ctrl+W
+   followed quickly by a middle-click in the next tab), or when more than one
+   candidate matches.
 4. The closed tab is found in `sessions.getRecentlyClosed()` by window, exact
    URL and close time (`pickClosedSession()`). The lookup is retried for up to
    1 s. If there isn't exactly one match, nothing happens.
@@ -54,7 +57,12 @@ the toolbar button.
 | Focus after swap: new container tab / restored original tab | New container tab |
 | Scope: all cross-container swaps / only swaps *into* selected containers | All |
 | Detection window (ms) | 500 |
-| Show a toolbar badge ("↩", tooltip *"Kept your original tab. Link opened in Facebook container."*) for 8 s | Off |
+| Show a toolbar badge ("↩", tooltip *"Kept your original tab. Link opened in Facebook container."*) on the window for 8 s | Off |
+
+The toolbar button lives in the Extensions (puzzle piece) menu until you pin
+it: gear next to Container Tab Keeper → *Pin to Toolbar*. Clicking it opens
+the options. The badge is set per window, because Firefox clears per-tab badges
+as soon as the tab loads a page.
 
 Options are stored in `storage.local`.
 
@@ -70,6 +78,22 @@ Options are stored in `storage.local`.
 
 No host permissions, no `webRequest`, no `notifications` (the optional notice
 is a toolbar badge, which needs no permission).
+
+## Diagnostics
+
+Every decision is logged to the Browser Console (Ctrl+Shift+J), prefixed with
+`container-tab-keeper:`. Type that into the console's filter box.
+
+- `swap: … -> …`: a swap was detected (closed tab, then new tab).
+- `restored tab N`: the restore succeeded.
+- `no swap (window … ms, scope …): …`: a tab was opened or closed while an
+  opposite event from the last 5 s was pending in the same window, but they
+  didn't qualify. The fields (time `t`, index, container `store`, `opener`,
+  `url`) show which rule failed.
+- `no confident closed-tab match …`: a swap was detected, but the closed tab
+  couldn't be found in recently-closed. The latest entries are listed.
+
+If a swap isn't restored when it should be, copy these lines into an issue.
 
 ## Install temporarily (about:debugging)
 
@@ -139,22 +163,24 @@ Inspect.
    confirmation page enabled: if MAC shows its confirm page in the original tab
    first, the swap happens later and is detected only if it's still within the
    detection window. Note the result.
-5. **Manual close + "+" button.** Close a regular tab (Ctrl+W), then within half
-   a second long-press "+" (or use the container menu) to open a container tab.
+5. **Manual close + "+" button.** Temporarily set the detection window to
+   5000 ms so the timing is easy. Close a regular tab (Ctrl+W), then within a
+   few seconds long-press "+" (or use the container menu) to open a container tab.
    *Expect:* nothing is restored, because "+" tabs start as `about:newtab`,
-   which is never treated as the new side of a swap. Possible false positive:
-   if the new container tab is opened by something that starts with a real
-   URL, lands adjacent to the closed tab's position, and happens within the
-   window, the closed tab would be reopened. Record what you see.
+   which is never treated as the new side of a swap. Also try: close a
+   container tab, then within the window middle-click a link in the tab that
+   got focus. *Expect:* nothing is restored, because the new tab's opener is
+   a different, still-open tab. Set the window back to 500 ms afterwards.
 6. **Focus option.** Set *Focus after swap* to "Restored original tab", then
    repeat test 1. *Expect:* the Google tab is focused and Facebook loads to its
    right.
 7. **Scope option.** Set Scope to "Only swaps into" and tick only *Personal*.
    Repeat test 1. *Expect:* **no** restore (target was the Facebook container).
    Repeat test 4 into Personal. *Expect:* restore.
-8. **Badge.** Enable the badge and repeat test 1. *Expect:* "↩" on the toolbar
-   button while the Facebook tab is active, with the tooltip naming the
-   container, gone after about 8 s.
+8. **Badge.** Pin the button first: Extensions menu (puzzle piece) → gear next
+   to Container Tab Keeper → *Pin to Toolbar*. Enable the badge and repeat
+   test 1. *Expect:* "↩" on the button in that window, whichever tab is
+   focused, with the tooltip naming the container, gone after about 8 s.
 9. **Detection window.** Set 50 ms and repeat test 1 a few times to gauge how
    much headroom the default has on your machine.
 
