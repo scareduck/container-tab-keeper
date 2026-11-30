@@ -1,0 +1,16 @@
+{
+  "name": { "en-US": "Container Tab Keeper" },
+  "summary": {
+    "en-US": "When a container extension like Facebook Container or Multi-Account Containers reopens a link in another container and closes your tab, this brings your original tab back with its history, right next to the new one."
+  },
+  "description": {
+    "en-US": "Firefox container extensions such as Facebook Container and Multi-Account Containers (with \"Always open this site in…\" assignments) can't move a tab into a different container. When you click a link to an assigned site, they open it in a new container tab and close the tab you were on, so it looks like your back/forward history vanished.\n\nThis has been reported to Mozilla for years and is still open: bug 1610210, \"Don't replace original tab when opening a new container\" (https://bugzilla.mozilla.org/show_bug.cgi?id=1610210). The container extensions can't fix it on their own, because Firefox has no way to move a tab's history into another container. Until Firefox does, this add-on works around it.\n\nContainer Tab Keeper notices that close-and-reopen and immediately restores your original tab from Recently Closed Tabs, with its history intact, just to the left of the new container tab. It feels as if the link had simply opened in a new tab.\n\n• Works with any container extension. It only watches tabs opening and closing and never touches your network requests.\n• Leaves blank and new-tab pages alone, so typing facebook.com into a fresh tab doesn't leave an empty tab behind.\n• If it isn't sure which closed tab to bring back, it does nothing.\n• Options: which tab gets focus afterwards, which target containers to act on, how quickly the close and reopen must happen, and an optional toolbar badge.\n• No data collection, no network access, no remote code.\n\nLimitations: the restored page reloads, and scroll position and form contents come from Firefox's own session restore. Detection depends on timing, so a very slow container extension can be missed. If that happens, the Browser Console (Ctrl+Shift+J) shows why. Filter on \"container-tab-keeper:\".\n\nSource code, documentation and issue tracker: https://github.com/scareduck/container-tab-keeper"
+  },
+  "categories": { "firefox": ["tabs"] },
+  "homepage": { "en-US": "https://github.com/scareduck/container-tab-keeper" },
+  "support_url": { "en-US": "https://github.com/scareduck/container-tab-keeper/issues" },
+  "version": {
+    "license": "MPL-2.0",
+    "approval_notes": "Plain JavaScript, no build step, no minification, no dependencies. The packaged files are exactly the repository files at the matching tag on https://github.com/scareduck/container-tab-keeper. The pure matching logic is in swap.js with unit tests in the repo."
+  }
+}
