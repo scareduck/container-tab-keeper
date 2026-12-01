@@ -95,139 +95,29 @@ Every decision is logged to the Browser Console (Ctrl+Shift+J), prefixed with
 
 If a swap isn't restored when it should be, copy these lines into an issue.
 
-## Install temporarily (about:debugging)
+## Known limitations
 
-1. Open `about:debugging#/runtime/this-firefox`.
-2. Click **Load Temporary Add-on…** and choose `manifest.json` in this
-   directory.
-3. It stays loaded until Firefox restarts. Use **Inspect** on its entry to see
-   the background console.
-
-Or with web-ext: `npm install`, then `npx web-ext run` (starts a fresh
-profile, which won't have your container extensions installed).
+- The restored page reloads. Scroll position and form contents come from
+  Firefox's session restore and may not be perfect.
+- Detection depends on timing. A container extension that takes longer than
+  the detection window (500 ms by default) to close and reopen the tab is
+  missed. You can widen the window in the options.
+- If the swapped tab was the last tab in its window, Firefox records the whole
+  window as closed, and nothing is restored.
+- A swap in the first moment after Firefox starts may be missed while the
+  extension is still learning which tabs are open.
 
 ## Development
 
 ```sh
 npm install      # dev-only: web-ext
-npm test         # unit tests for swap.js (node:test, Node 18+)
+npm test         # unit tests for the matching logic in swap.js
 npm run lint     # web-ext lint
-npm run build    # zip into web-ext-artifacts/
 ```
 
-No build step and no runtime dependencies. `swap.js` and `background.js` are
-loaded as plain scripts.
-
-## Signing (unlisted)
-
-Get API credentials from <https://addons.mozilla.org/developers/addon/api/key/>
-and keep them out of the repo (for example in your shell environment):
-
-```sh
-export WEB_EXT_API_KEY=user:12345:67   # JWT issuer
-export WEB_EXT_API_SECRET=...          # JWT secret
-npx web-ext sign --channel=unlisted
-```
-
-`web-ext-config.mjs` keeps tests, `node_modules` and dev files out of the
-package.
-
-The signed `.xpi` lands in `web-ext-artifacts/`. Install it by dragging it onto
-a Firefox window or via `about:addons` → gear → *Install Add-on From File*.
-Bump `version` in `manifest.json` before each new signing. The add-on ID is
-`container-tab-keeper@scareduck`.
-
-## Manual test plan (Fedora, Facebook Container installed)
-
-Load the extension temporarily (above). For timing logs, use about:debugging →
-Inspect.
-
-1. **Basic swap.** Search Google for "facebook" and click a `facebook.com`
-   result.
-   *Expect:* Facebook opens in a Facebook-container tab, the Google results tab
-   reappears **immediately to its left**, and Back on that tab returns to the
-   Google homepage/previous page. The container tab has focus.
-2. **Typed URL in a new tab.** Ctrl+T, type `facebook.com`, Enter.
-   *Expect:* Facebook opens in its container and **no** extra tab appears.
-   (Firefox does save this closed new tab in recently-closed, because you typed
-   into it, but its URL is `about:newtab`, so it is skipped.)
-3. **Middle-click.** Middle-click a Facebook link on Google.
-   *Expect:* the Google tab stays and the new background tab ends up in the
-   Facebook container. Facebook Container may still swap the middle-clicked
-   tab, but that tab is `about:blank`, so nothing is restored. You should never
-   see a stray blank tab.
-4. **Multi-Account Containers.** In MAC, set "Always open this site in…" for
-   some site (e.g. `example.org` → Personal). Click a link to it from a
-   non-container tab (e.g. a search result).
-   *Expect:* same as test 1. Also try with MAC's *"Remember my decision"*
-   confirmation page enabled: if MAC shows its confirm page in the original tab
-   first, the swap happens later and is detected only if it's still within the
-   detection window. Note the result.
-5. **Manual close + "+" button.** Temporarily set the detection window to
-   5000 ms so the timing is easy. Close a regular tab (Ctrl+W), then within a
-   few seconds long-press "+" (or use the container menu) to open a container tab.
-   *Expect:* nothing is restored, because "+" tabs start as `about:newtab`,
-   which is never treated as the new side of a swap. Also try: close a
-   container tab, then within the window middle-click a link in the tab that
-   got focus. *Expect:* nothing is restored, because the new tab's opener is
-   a different, still-open tab. Set the window back to 500 ms afterwards.
-6. **Focus option.** Set *Focus after swap* to "Restored original tab", then
-   repeat test 1. *Expect:* the Google tab is focused and Facebook loads to its
-   right.
-7. **Scope option.** Set Scope to "Only swaps into" and tick only *Personal*.
-   Repeat test 1. *Expect:* **no** restore (target was the Facebook container).
-   Repeat test 4 into Personal. *Expect:* restore.
-8. **Badge.** Pin the button first: Extensions menu (puzzle piece) → gear next
-   to Container Tab Keeper → *Pin to Toolbar*. Enable the badge and repeat
-   test 1. *Expect:* "↩" on the button in that window, whichever tab is
-   focused, with the tooltip naming the container, gone after about 8 s.
-9. **Detection window.** Set 50 ms and repeat test 1 a few times to gauge how
-   much headroom the default has on your machine.
-
-## Known limitations
-
-- **The restored page reloads.** Scroll position and form state come from
-  Firefox's SessionStore and may not be perfect. The tab briefly flickers.
-- **Detection is heuristic and timing-based.** A very slow container
-  extension (or a confirmation page in between) can miss the window, and an
-  unrelated close+open with all the right properties could in theory be treated
-  as a swap.
-- **Redirect wrappers are fine.** Links through t.co, Google's `/url?q=`, and
-  similar still work, because detection uses tab events, not URLs.
-- If the swapped tab was the **last tab in its window**, Firefox records the
-  window, not the tab, as closed (and container extensions usually create
-  first, so this is rare). No restore happens in that case.
-- After a browser restart, `storage.session` is empty until the first tab
-  event. A swap in the first second or so after startup may be missed.
-- Matching the closed session uses exact URL equality. If a page rewrote its
-  URL with `history.replaceState` in the instant before closing, the match
-  fails and nothing is restored, which is the safe outcome.
-
-## Firefox behaviour vs. the original design assumptions
-
-Checked against Firefox 160 source (`ext-tabs-base.js`, `ext-browser.js`,
-`ext-sessions.js`, `SessionStore.sys.mjs`) and a headless run of a test
-harness:
-
-- **Closed-session tabs have no `cookieStoreId`.**
-  `Tab.convertFromSessionStoreClosedData` returns only `sessionId`, `index`,
-  `windowId`, `url`, `title`, `favIconUrl` and a few flags. That's why the
-  extension keeps its own tab cache, mirrored to `storage.session` because the
-  MV3 background page can be unloaded between events. `strict_min_version` is
-  115 because of `storage.session`.
-- **`tabs.onRemoved` gives no URL or container**, only `windowId` and
-  `isWindowClosing`. The cache covers this.
-- **Recently-closed timing varies.** In headless runs the entry was sometimes
-  present right after `tabs.remove()` resolved and sometimes not, so the
-  lookup polls every 100 ms for up to 1 s.
-- **A typed-into new tab *is* saved to recently-closed** (SessionStore keeps
-  `about:newtab` tabs that have a `userTypedValue`). The `about:` URL check is
-  what prevents restoring it.
-- **`sessions.restore()` selects the restored tab** (`SessionStore` sets
-  `selectedTab`), so focus is always set explicitly afterwards.
-- `cookieStoreId` on live tabs needs no permission. `cookies` is required only
-  because MDN says `contextualIdentities` requires it.
-- MV3 with `background.scripts` worked fine; MV2 was not needed.
+To try a local copy, open `about:debugging#/runtime/this-firefox`, click
+**Load Temporary Add-on…**, and choose `manifest.json`. It stays loaded until
+Firefox restarts.
 
 ## License
 
