@@ -13,16 +13,24 @@ function isNewTabPage(url) {
   return url === "about:newtab" || url === "about:home";
 }
 
+// A closed tab younger than this was a throwaway (e.g. a link opened in a new
+// tab that went through a redirector like l.facebook.com). It has no history
+// worth keeping, and restoring it replays the navigation, so the container
+// extension swaps it again and the user gets a duplicate tab.
+const MIN_AGE_MS = 3000;
+
 /**
  * Look for a container swap that pairs `ev` with an earlier event in `recent`.
  * Events: { type: "created"|"removed", time, tabId, windowId, index,
- *           cookieStoreId, url, openerTabId, ours }
- * opts:   { windowMs, containers }  (containers: null = all, else array of
- *           cookieStoreIds a swap must go *into})
+ *           cookieStoreId, url, openerTabId, ours, born }
+ * opts:   { windowMs, containers, minAgeMs }  (containers: null = all, else
+ *           array of cookieStoreIds a swap must go *into*; minAgeMs defaults
+ *           to MIN_AGE_MS)
  * Returns { removed, created } or null. Ambiguous matches return null.
  */
 function matchSwap(ev, recent, opts) {
   if (ev.ours) return null;
+  const minAgeMs = opts.minAgeMs ?? MIN_AGE_MS;
   const hits = recent.filter((other) => {
     if (other.ours || other.type === ev.type) return false;
     const removed = ev.type === "removed" ? ev : other;
@@ -38,6 +46,7 @@ function matchSwap(ev, recent, opts) {
         created.openerTabId === removed.openerTabId) &&
       !isNewTabPage(created.url) &&
       isRestorableUrl(removed.url) &&
+      (removed.born === undefined || removed.time - removed.born >= minAgeMs) &&
       (!opts.containers || opts.containers.includes(created.cookieStoreId));
   });
   if (hits.length !== 1) return null;
@@ -60,5 +69,5 @@ function pickClosedSession(sessions, removed, slackMs = 2000) {
 }
 
 if (typeof module !== "undefined") {
-  module.exports = { isRestorableUrl, isNewTabPage, matchSwap, pickClosedSession };
+  module.exports = { MIN_AGE_MS, isRestorableUrl, isNewTabPage, matchSwap, pickClosedSession };
 }

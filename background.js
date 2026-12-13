@@ -5,7 +5,7 @@
 const DEFAULTS = { focus: "container", scope: "all", containers: [], windowMs: 500, notify: false };
 let opts = { ...DEFAULTS };
 
-// tabId -> { windowId, index, cookieStoreId, url, active, openerTabId }. onRemoved only gives
+// tabId -> { windowId, index, cookieStoreId, url, active, openerTabId, born }. onRemoved only gives
 // us an id, and closed-session entries carry no cookieStoreId, so we remember
 // each tab's last known state. Kept in storage.session so it survives the
 // event page being unloaded between events.
@@ -14,10 +14,11 @@ const recent = [];             // tab events inside the detection window
 const ourTabIds = new Set();   // tabs we restored (loop guard)
 let restoring = 0;             // restores in flight (loop guard)
 
-function remember(tab) {
+// born: when we saw the tab created (undefined for tabs that predate us).
+function remember(tab, born = cache.get(tab.id)?.born) {
   cache.set(tab.id, {
     windowId: tab.windowId, index: tab.index, cookieStoreId: tab.cookieStoreId,
-    url: tab.url, active: tab.active, openerTabId: tab.openerTabId,
+    url: tab.url, active: tab.active, openerTabId: tab.openerTabId, born,
   });
   schedulePersist();
 }
@@ -50,7 +51,8 @@ const ready = (async () => {
 // Diagnostics go to the Browser Console (Ctrl+Shift+J), prefixed for filtering.
 const log = (...args) => console.info("container-tab-keeper:", ...args);
 const brief = (e) => `${e.type} t=${e.time} tab=${e.tabId} idx=${e.index} ` +
-  `store=${e.cookieStoreId} opener=${e.openerTabId} url=${e.url}${e.ours ? " (ours)" : ""}`;
+  `store=${e.cookieStoreId} opener=${e.openerTabId}` +
+  `${e.born !== undefined ? ` age=${e.time - e.born}` : ""} url=${e.url}${e.ours ? " (ours)" : ""}`;
 
 function handle(ev) {
   // Keep 5 s of history (more than the window) so near misses can be logged.
@@ -143,7 +145,7 @@ browser.tabs.onCreated.addListener(async (tab) => {
   const time = Date.now();
   const ours = restoring > 0 || ourTabIds.has(tab.id);
   await ready;
-  remember(tab);
+  remember(tab, time);
   scheduleRefresh();
   handle({
     type: "created", time, tabId: tab.id, windowId: tab.windowId, index: tab.index,

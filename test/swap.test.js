@@ -72,6 +72,17 @@ test("opener equal to the closed tab, or to its opener, still matches", () => {
   assert.ok(matchSwap(created({ openerTabId: 42 }), [removed({ openerTabId: 42 })], OPTS));
 });
 
+test("a closed tab only seconds old is not restored (redirector tabs)", () => {
+  // Facebook link -> new tab in the FB container at l.facebook.com -> swapped out.
+  const young = removed({ born: 600, cookieStoreId: "firefox-container-5",
+    url: "https://l.facebook.com/l.php?u=https%3A%2F%2Fexample.com" });
+  const c = created({ cookieStoreId: "firefox-default" });
+  assert.equal(matchSwap(c, [young], OPTS), null);
+  assert.ok(matchSwap(c, [{ ...young, born: 1000 - 3000 }], OPTS));
+  assert.ok(matchSwap(c, [{ ...young, born: undefined }], OPTS), "unknown age counts as old");
+  assert.ok(matchSwap(c, [young], { ...OPTS, minAgeMs: 100 }));
+});
+
 test("two events of the same type never pair", () => {
   assert.equal(matchSwap(removed({ tabId: 9 }), [removed()], OPTS), null);
 });
