@@ -48,7 +48,8 @@ const ready = (async () => {
   scheduleRefresh();
 })();
 
-// Diagnostics go to the Browser Console (Ctrl+Shift+J), prefixed for filtering.
+// Diagnostics go to the Browser Console (Ctrl+Shift+J, Multiprocess mode) and
+// the add-on's Inspect console in about:debugging, prefixed for filtering.
 const log = (...args) => console.info("container-tab-keeper:", ...args);
 const brief = (e) => `${e.type} t=${e.time} tab=${e.tabId} idx=${e.index} ` +
   `store=${e.cookieStoreId} opener=${e.openerTabId}` +
