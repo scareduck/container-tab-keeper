@@ -3,6 +3,8 @@
 A small Firefox extension that keeps your original tab when a container
 extension swaps it out.
 
+**Install:** [Container Tab Keeper on addons.mozilla.org](https://addons.mozilla.org/en-US/firefox/addon/container-tab-keeper/)
+
 Container extensions such as Facebook Container, Multi-Account Containers
 ("Always open in" site assignments) and Google Container can't change a live
 tab's container. When you click a link to an assigned site, they cancel the
@@ -36,8 +38,11 @@ close afterwards.
    tab is `about:newtab`/`about:home` (a tab from the "+" button), when the new
    tab was opened from some *other* tab that is still open (its `openerTabId`
    is neither the closed tab nor the closed tab's own opener, e.g. Ctrl+W
-   followed quickly by a middle-click in the next tab), or when more than one
-   candidate matches.
+   followed quickly by a middle-click in the next tab), when the closed tab
+   was less than 3 seconds old (a link opened in a new tab and swapped out at
+   once, e.g. through Facebook's `l.facebook.com` redirector: it has no
+   history, and restoring it would replay the link and leave a duplicate tab),
+   or when more than one candidate matches.
 4. The closed tab is found in `sessions.getRecentlyClosed()` by window, exact
    URL and close time (`pickClosedSession()`). The lookup is retried for up to
    1 s. If there isn't exactly one match, nothing happens.
