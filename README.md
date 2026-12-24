@@ -60,7 +60,7 @@ the toolbar button.
 | Option | Default |
 |---|---|
 | Focus after swap: new container tab / restored original tab | New container tab |
-| Scope: all cross-container swaps / only swaps *into* selected containers | All |
+| Scope: all cross-container swaps / only swaps *into* selected containers (including no container) | All |
 | Detection window (ms) | 500 |
 | Show a toolbar badge ("↩", tooltip *"Kept your original tab. Link opened in Facebook container."*) on the window for 8 s | Off |
 

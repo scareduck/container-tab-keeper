@@ -32,7 +32,12 @@ async function init() {
   // Rejects if the user has disabled containers; leave the list empty then.
   const idents = await browser.contextualIdentities.query({}).catch(() => []);
   const box = $("#containers");
-  for (const ident of idents) {
+  // query() lists only real containers, but leaving one (e.g. with "Limit to
+  // Designated Sites") swaps into the default, so offer that too.
+  const choices = idents.length
+    ? [{ cookieStoreId: "firefox-default", name: "No container (default)" }, ...idents]
+    : [];
+  for (const ident of choices) {
     const label = document.createElement("label");
     const cb = document.createElement("input");
     cb.type = "checkbox";

@@ -123,3 +123,10 @@ test("pickClosedSession returns null when missing or ambiguous", () => {
   const dup = { lastModified: 1003, tab: { sessionId: "a", windowId: 7, url: r.url } };
   assert.equal(pickClosedSession([dup, { ...dup, tab: { ...dup.tab, sessionId: "b" } }], r), null);
 });
+
+test("selected scope can include swaps out to the default container", () => {
+  const from = removed({ cookieStoreId: "firefox-container-1" });
+  const to = created({ cookieStoreId: "firefox-default" });
+  const opts = { ...OPTS, containers: ["firefox-default"] };
+  assert.ok(matchSwap(to, [from], opts));
+});
